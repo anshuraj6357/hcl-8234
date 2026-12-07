@@ -4,19 +4,15 @@ services:
     container_name: hrms-mysql-db
     restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-Anshu@2022}
-      MYSQL_DATABASE: employeedb
-      MYSQL_USER: ${DB_USERNAME:-hrmsuser}
-      MYSQL_PASSWORD: ${DB_PASSWORD:-Anshu@2022}
+      MYSQL_ROOT_PASSWORD: Anshu@2022
     ports:
       - "3309:3306"
     volumes:
       - hrms-mysql-data:/var/lib/mysql
-      - ./mysql-init:/docker-entrypoint-initdb.d:ro
     networks:
       - hrms-network
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p\"$$MYSQL_ROOT_PASSWORD\""]
+      test: [ "CMD-SHELL", "mysqladmin ping -h localhost -uroot -p\"$$MYSQL_ROOT_PASSWORD\"" ]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -98,7 +94,7 @@ services:
       DB_HOST: mysql-db
       DB_PORT: 3306
       DB_USERNAME: ${DB_USERNAME:-hrmsuser}
-      DB_PASSWORD: ${DB_PASSWORD:-Anshu@2022}
+      DB_PASSWORD: Anshu@2022
     ports:
       - "8084:8084"
     networks:
