@@ -1,95 +1,80 @@
 import { useEffect, useState } from 'react';
+import { useDispatch } from 'react-redux';
 import { Edit3, Layers, Plus, Power, Trash2 } from 'lucide-react';
-import { hrmsApi } from '../api/hrmsApi';
-import { useApp } from '../context/RoleContext';
+import {
+  useActivateSalaryComponentMutation,
+  useActivateSalaryStructureMutation,
+  useAddStructureComponentMutation,
+  useAssignSalaryStructureMutation,
+  useCreateSalaryComponentMutation,
+  useCreateSalaryStructureMutation,
+  useDeactivateSalaryComponentMutation,
+  useDeactivateSalaryStructureMutation,
+  useDeleteSalaryComponentMutation,
+  useGetAllEmployeesQuery,
+  useGetEmployeeActiveSalaryQuery,
+  useGetEmployeeSalaryHistoryQuery,
+  useGetSalaryComponentsQuery,
+  useGetSalaryStructuresQuery,
+  useRemoveStructureComponentMutation,
+  useUpdateSalaryComponentMutation,
+  useUpdateSalaryStructureMutation,
+} from '../store/hrmsApiSlice';
+import { extractApiError, showToast } from '../store/appSlice';
 import Modal from '../components/Modal';
 import StatusBadge from '../components/StatusBadge';
 import { formatCurrency, fullName, todayIsoDate } from '../utils/formatters';
 
 export default function SalarySetupPage() {
-  const { notify } = useApp();
+  const dispatch = useDispatch();
   const [tab, setTab] = useState('components');
 
-  const [components, setComponents] = useState([]);
   const [compFilter, setCompFilter] = useState('ALL');
   const [compModal, setCompModal] = useState(null);
   const [compForm, setCompForm] = useState({});
 
-  const [structures, setStructures] = useState([]);
   const [strModal, setStrModal] = useState(null);
   const [strForm, setStrForm] = useState({});
-  const [strCompModal, setStrCompModal] = useState(null);
+  const [strCompModalId, setStrCompModalId] = useState(null);
   const [attachCompId, setAttachCompId] = useState('');
   const [attachOverride, setAttachOverride] = useState('');
 
-  const [employees, setEmployees] = useState([]);
   const [assignEmpId, setAssignEmpId] = useState('');
-  const [activeAssign, setActiveAssign] = useState(null);
-  const [assignHistory, setAssignHistory] = useState([]);
   const [assignModal, setAssignModal] = useState(false);
   const [assignForm, setAssignForm] = useState({});
 
-  const loadComponents = async () => {
-    try {
-      const list = compFilter === 'ALL'
-        ? await hrmsApi.getSalaryComponents()
-        : await hrmsApi.getSalaryComponentsByType(compFilter);
-      setComponents(list || []);
-    } catch (err) {
-      notify(err.message, 'error');
-    }
-  };
-
-  const loadStructures = async () => {
-    try {
-      const list = await hrmsApi.getSalaryStructures();
-      setStructures(list || []);
-    } catch (err) {
-      notify(err.message, 'error');
-    }
-  };
-
-  const loadEmployees = async () => {
-    try {
-      const list = await hrmsApi.getAllEmployees();
-      setEmployees(list || []);
-      if (list && list.length > 0) {
-        setAssignEmpId((prev) => prev || String(list[0].id));
-      }
-    } catch (err) {
-      notify(err.message, 'error');
-    }
-  };
-
-  const loadEmployeeSalary = async (empId = assignEmpId) => {
-    if (!empId) return;
-    try {
-      const [activeRes, historyRes] = await Promise.allSettled([
-        hrmsApi.getEmployeeActiveSalary(empId),
-        hrmsApi.getEmployeeSalaryHistory(empId),
-      ]);
-      setActiveAssign(activeRes.status === 'fulfilled' ? activeRes.value : null);
-      setAssignHistory(historyRes.status === 'fulfilled' ? (historyRes.value || []) : []);
-    } catch (err) {
-      notify(err.message, 'error');
-    }
-  };
+  const { data: components = [] } = useGetSalaryComponentsQuery(compFilter);
+  const { data: structures = [] } = useGetSalaryStructuresQuery();
+  const { data: employees = [] } = useGetAllEmployeesQuery();
 
   useEffect(() => {
-    loadComponents();
-    loadStructures();
-    loadEmployees();
-  }, []);
+    if (employees.length > 0) {
+      setAssignEmpId((prev) => prev || String(employees[0].id));
+    }
+  }, [employees]);
 
-  useEffect(() => {
-    loadComponents();
-  }, [compFilter]);
+  const activeAssignQ = useGetEmployeeActiveSalaryQuery(assignEmpId, { skip: !assignEmpId });
+  const historyQ = useGetEmployeeSalaryHistoryQuery(assignEmpId, { skip: !assignEmpId });
 
-  useEffect(() => {
-    if (assignEmpId) loadEmployeeSalary(assignEmpId);
-  }, [assignEmpId]);
+  const activeAssign = assignEmpId && !activeAssignQ.isError ? activeAssignQ.data : null;
+  const assignHistory = assignEmpId && !historyQ.isError ? (historyQ.data || []) : [];
+  const strCompModal = structures.find((s) => s.id === strCompModalId) || null;
 
-  // Component handlers
+  const [createSalaryComponent] = useCreateSalaryComponentMutation();
+  const [updateSalaryComponent] = useUpdateSalaryComponentMutation();
+  const [deleteSalaryComponent] = useDeleteSalaryComponentMutation();
+  const [activateSalaryComponent] = useActivateSalaryComponentMutation();
+  const [deactivateSalaryComponent] = useDeactivateSalaryComponentMutation();
+
+  const [createSalaryStructure] = useCreateSalaryStructureMutation();
+  const [updateSalaryStructure] = useUpdateSalaryStructureMutation();
+  const [addStructureComponent] = useAddStructureComponentMutation();
+  const [removeStructureComponent] = useRemoveStructureComponentMutation();
+  const [activateSalaryStructure] = useActivateSalaryStructureMutation();
+  const [deactivateSalaryStructure] = useDeactivateSalaryStructureMutation();
+
+  const [assignSalaryStructure] = useAssignSalaryStructureMutation();
+
   const openCompModal = (item = null) => {
     setCompModal(item || {});
     setCompForm({
@@ -107,41 +92,37 @@ export default function SalarySetupPage() {
     try {
       const payload = { ...compForm, salaryComponent_Value: Number(compForm.salaryComponent_Value) };
       if (compModal.salaryComponent_Id) {
-        await hrmsApi.updateSalaryComponent(compModal.salaryComponent_Id, payload);
-        notify('Component updated', 'success');
+        await updateSalaryComponent({ id: compModal.salaryComponent_Id, data: payload }).unwrap();
+        dispatch(showToast('Component updated', 'success'));
       } else {
-        await hrmsApi.createSalaryComponent(payload);
-        notify('Component created', 'success');
+        await createSalaryComponent(payload).unwrap();
+        dispatch(showToast('Component created', 'success'));
       }
       setCompModal(null);
-      loadComponents();
     } catch (err) {
-      notify(err.message, 'error');
+      dispatch(showToast(extractApiError(err), 'error'));
     }
   };
 
   const toggleComponentActive = async (c) => {
     try {
-      if (c.active) await hrmsApi.deactivateSalaryComponent(c.salaryComponent_Id);
-      else await hrmsApi.activateSalaryComponent(c.salaryComponent_Id);
-      loadComponents();
+      if (c.active) await deactivateSalaryComponent(c.salaryComponent_Id).unwrap();
+      else await activateSalaryComponent(c.salaryComponent_Id).unwrap();
     } catch (err) {
-      notify(err.message, 'error');
+      dispatch(showToast(extractApiError(err), 'error'));
     }
   };
 
   const deleteComponent = async (c) => {
     if (!window.confirm(`Delete component ${c.salaryComponent_Code}?`)) return;
     try {
-      await hrmsApi.deleteSalaryComponent(c.salaryComponent_Id);
-      notify('Component deleted', 'success');
-      loadComponents();
+      await deleteSalaryComponent(c.salaryComponent_Id).unwrap();
+      dispatch(showToast('Component deleted', 'success'));
     } catch (err) {
-      notify(err.message, 'error');
+      dispatch(showToast(extractApiError(err), 'error'));
     }
   };
 
-  // Structure handlers
   const openStrModal = (item = null) => {
     setStrModal(item || {});
     setStrForm({
@@ -156,59 +137,56 @@ export default function SalarySetupPage() {
     e.preventDefault();
     try {
       if (strModal.id) {
-        await hrmsApi.updateSalaryStructure(strModal.id, strForm);
-        notify('Structure updated', 'success');
+        await updateSalaryStructure({ id: strModal.id, data: strForm }).unwrap();
+        dispatch(showToast('Structure updated', 'success'));
       } else {
-        await hrmsApi.createSalaryStructure(strForm);
-        notify('Structure created', 'success');
+        await createSalaryStructure(strForm).unwrap();
+        dispatch(showToast('Structure created', 'success'));
       }
       setStrModal(null);
-      loadStructures();
     } catch (err) {
-      notify(err.message, 'error');
+      dispatch(showToast(extractApiError(err), 'error'));
     }
   };
 
   const toggleStructureActive = async (s) => {
     try {
-      if (s.active) await hrmsApi.deactivateSalaryStructure(s.id);
-      else await hrmsApi.activateSalaryStructure(s.id);
-      loadStructures();
+      if (s.active) await deactivateSalaryStructure(s.id).unwrap();
+      else await activateSalaryStructure(s.id).unwrap();
     } catch (err) {
-      notify(err.message, 'error');
+      dispatch(showToast(extractApiError(err), 'error'));
     }
   };
 
   const attachComponent = async (e) => {
     e.preventDefault();
-    if (!attachCompId) return;
+    if (!attachCompId || !strCompModal) return;
     try {
-      const updated = await hrmsApi.addStructureComponent(strCompModal.id, {
-        salaryComponent: { salaryComponent_Id: Number(attachCompId) },
-        overrideValue: attachOverride !== '' ? Number(attachOverride) : null,
-      });
-      setStrCompModal(updated);
+      await addStructureComponent({
+        structureId: strCompModal.id,
+        data: {
+          salaryComponent: { salaryComponent_Id: Number(attachCompId) },
+          overrideValue: attachOverride !== '' ? Number(attachOverride) : null,
+        },
+      }).unwrap();
       setAttachCompId('');
       setAttachOverride('');
-      notify('Component attached to structure', 'success');
-      loadStructures();
+      dispatch(showToast('Component attached to structure', 'success'));
     } catch (err) {
-      notify(err.message, 'error');
+      dispatch(showToast(extractApiError(err), 'error'));
     }
   };
 
   const detachComponent = async (componentId) => {
+    if (!strCompModal) return;
     try {
-      const updated = await hrmsApi.removeStructureComponent(strCompModal.id, componentId);
-      setStrCompModal(updated);
-      notify('Component removed from structure', 'info');
-      loadStructures();
+      await removeStructureComponent({ structureId: strCompModal.id, componentId }).unwrap();
+      dispatch(showToast('Component removed from structure', 'info'));
     } catch (err) {
-      notify(err.message, 'error');
+      dispatch(showToast(extractApiError(err), 'error'));
     }
   };
 
-  // Assignment handlers
   const openAssignModal = () => {
     const activeStr = structures.find((s) => s.active);
     setAssignForm({
@@ -225,19 +203,19 @@ export default function SalarySetupPage() {
   const saveAssignment = async (e) => {
     e.preventDefault();
     try {
-      await hrmsApi.assignSalaryStructure({
+      await assignSalaryStructure({
         employeeId: Number(assignForm.employeeId),
         salaryStructure: { id: Number(assignForm.salaryStructureId) },
         baseSalary: Number(assignForm.baseSalary),
         effectiveFrom: assignForm.effectiveFrom,
         effectiveTo: assignForm.effectiveTo || null,
         revisionReason: assignForm.revisionReason || null,
-      });
-      notify('Salary structure assigned', 'success');
+      }).unwrap();
+      dispatch(showToast('Salary structure assigned', 'success'));
+      setAssignEmpId(String(assignForm.employeeId));
       setAssignModal(false);
-      loadEmployeeSalary(assignForm.employeeId);
     } catch (err) {
-      notify(err.message, 'error');
+      dispatch(showToast(extractApiError(err), 'error'));
     }
   };
 
@@ -356,7 +334,7 @@ export default function SalarySetupPage() {
                       <td><StatusBadge value={s.active} /></td>
                       <td>
                         <div className="actions-cell">
-                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setStrCompModal(s)}>
+                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setStrCompModalId(s.id)}>
                             <Layers size={13} /> Components ({(s.components || []).length})
                           </button>
                           <button type="button" className="btn btn-ghost btn-sm" onClick={() => openStrModal(s)}><Edit3 size={14} /></button>
@@ -511,8 +489,8 @@ export default function SalarySetupPage() {
       {strCompModal && (
         <Modal
           title={`Structure Components — ${strCompModal.name}`}
-          onClose={() => setStrCompModal(null)}
-          footer={<button type="button" className="btn btn-secondary" onClick={() => setStrCompModal(null)}>Done</button>}
+          onClose={() => setStrCompModalId(null)}
+          footer={<button type="button" className="btn btn-secondary" onClick={() => setStrCompModalId(null)}>Done</button>}
         >
           <form onSubmit={attachComponent} className="toolbar">
             <select className="select input-sm" style={{ flex: 1 }} value={attachCompId} onChange={(e) => setAttachCompId(e.target.value)} required>

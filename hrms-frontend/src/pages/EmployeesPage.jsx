@@ -1,7 +1,20 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useDispatch } from 'react-redux';
 import { Edit3, Eye, Plus, Search, Trash2, UserCheck, UserX } from 'lucide-react';
-import { hrmsApi } from '../api/hrmsApi';
-import { useApp } from '../context/RoleContext';
+import {
+  useActivateEmployeeMutation,
+  useCreateEmployeeMutation,
+  useDeactivateEmployeeMutation,
+  useDeleteEmployeeMutation,
+  useGetAllEmployeesQuery,
+  useGetDepartmentsQuery,
+  useGetDesignationsQuery,
+  useGetEmployeesPageQuery,
+  useSearchEmployeesQuery,
+  useUpdateEmployeeMutation,
+  useUpdateEmployeeStatusMutation,
+} from '../store/hrmsApiSlice';
+import { extractApiError, showToast } from '../store/appSlice';
 import Modal from '../components/Modal';
 import StatusBadge from '../components/StatusBadge';
 import { fullName } from '../utils/formatters';
@@ -34,75 +47,61 @@ const EMPTY_FORM = {
 };
 
 export default function EmployeesPage() {
-  const { notify } = useApp();
-  const [pageData, setPageData] = useState({ content: [], totalElements: 0, totalPages: 0, number: 0 });
-  const [departments, setDepartments] = useState([]);
-  const [designations, setDesignations] = useState([]);
-  const [allEmployees, setAllEmployees] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const dispatch = useDispatch();
 
   const [keyword, setKeyword] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [deptFilter, setDeptFilter] = useState('');
   const [activeFilter, setActiveFilter] = useState('');
+  const [appliedSearch, setAppliedSearch] = useState({
+    keyword: '',
+    status: '',
+    departmentId: '',
+    active: '',
+  });
   const [page, setPage] = useState(0);
   const [sortBy, setSortBy] = useState('id');
   const [sortDir, setSortDir] = useState('asc');
 
-  const [modalMode, setModalMode] = useState(null); // 'create' | 'edit' | 'view'
+  const [modalMode, setModalMode] = useState(null);
   const [selected, setSelected] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
-  const [submitting, setSubmitting] = useState(false);
 
-  const loadMeta = async () => {
-    try {
-      const [depts, desigs, all] = await Promise.all([
-        hrmsApi.getDepartments(),
-        hrmsApi.getDesignations(),
-        hrmsApi.getAllEmployees(),
-      ]);
-      setDepartments(depts || []);
-      setDesignations(desigs || []);
-      setAllEmployees(all || []);
-    } catch (err) {
-      notify(err.message, 'error');
-    }
-  };
+  const hasFilters = Boolean(
+    appliedSearch.keyword.trim()
+      || appliedSearch.status
+      || appliedSearch.departmentId
+      || appliedSearch.active !== '',
+  );
 
-  const loadEmployees = async (targetPage = page) => {
-    setLoading(true);
-    try {
-      const hasFilters = keyword.trim() || statusFilter || deptFilter || activeFilter !== '';
-      const params = {
-        page: targetPage,
-        size: 10,
-        sortBy,
-        sortDir,
-      };
-      const res = hasFilters
-        ? await hrmsApi.searchEmployees({
-            ...params,
-            keyword: keyword.trim() || undefined,
-            status: statusFilter || undefined,
-            departmentId: deptFilter || undefined,
-            active: activeFilter === '' ? undefined : activeFilter === 'true',
-          })
-        : await hrmsApi.getEmployeesPage(params);
-      setPageData(res || { content: [], totalElements: 0, totalPages: 0, number: 0 });
-    } catch (err) {
-      notify(err.message, 'error');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const baseParams = { page, size: 10, sortBy, sortDir };
+  const listQ = useGetEmployeesPageQuery(baseParams, { skip: hasFilters });
+  const searchQ = useSearchEmployeesQuery(
+    {
+      ...baseParams,
+      keyword: appliedSearch.keyword.trim() || undefined,
+      status: appliedSearch.status || undefined,
+      departmentId: appliedSearch.departmentId || undefined,
+      active: appliedSearch.active === '' ? undefined : appliedSearch.active === 'true',
+    },
+    { skip: !hasFilters },
+  );
 
-  useEffect(() => {
-    loadMeta();
-  }, []);
+  const { data: departments = [] } = useGetDepartmentsQuery();
+  const { data: designations = [] } = useGetDesignationsQuery();
+  const { data: allEmployees = [] } = useGetAllEmployeesQuery();
 
-  useEffect(() => {
-    loadEmployees(page);
-  }, [page, sortBy, sortDir]);
+  const [createEmployee, { isLoading: creating }] = useCreateEmployeeMutation();
+  const [updateEmployee, { isLoading: updating }] = useUpdateEmployeeMutation();
+  const [deleteEmployee] = useDeleteEmployeeMutation();
+  const [updateEmployeeStatus] = useUpdateEmployeeStatusMutation();
+  const [activateEmployee] = useActivateEmployeeMutation();
+  const [deactivateEmployee] = useDeactivateEmployeeMutation();
+
+  const activeQuery = hasFilters ? searchQ : listQ;
+  const pageData = activeQuery.data || { content: [], totalElements: 0, totalPages: 0, number: 0 };
+  const loading = activeQuery.isFetching;
+  const submitting = creating || updating;
 
   const openCreate = () => {
     setForm(EMPTY_FORM);
@@ -145,7 +144,6 @@ export default function EmployeesPage() {
 
   const handleSave = async (e) => {
     e.preventDefault();
-    setSubmitting(true);
     try {
       const payload = {
         employeeCode: form.employeeCode,
@@ -171,62 +169,61 @@ export default function EmployeesPage() {
         status: form.status,
       };
       if (modalMode === 'create') {
-        await hrmsApi.createEmployee(payload);
-        notify('Employee created successfully', 'success');
+        await createEmployee(payload).unwrap();
+        dispatch(showToast('Employee created successfully', 'success'));
       } else {
-        await hrmsApi.updateEmployee(selected.id, payload);
-        notify('Employee updated successfully', 'success');
+        await updateEmployee({ id: selected.id, data: payload }).unwrap();
+        dispatch(showToast('Employee updated successfully', 'success'));
       }
       setModalMode(null);
-      await Promise.all([loadEmployees(page), loadMeta()]);
     } catch (err) {
-      notify(err.message, 'error');
-    } finally {
-      setSubmitting(false);
+      dispatch(showToast(extractApiError(err), 'error'));
     }
   };
 
   const handleToggleActive = async (emp) => {
     try {
       if (emp.active) {
-        await hrmsApi.deactivateEmployee(emp.id);
-        notify(`Deactivated ${emp.employeeCode}`, 'info');
+        await deactivateEmployee(emp.id).unwrap();
+        dispatch(showToast(`Deactivated ${emp.employeeCode}`, 'info'));
       } else {
-        await hrmsApi.activateEmployee(emp.id);
-        notify(`Activated ${emp.employeeCode}`, 'success');
+        await activateEmployee(emp.id).unwrap();
+        dispatch(showToast(`Activated ${emp.employeeCode}`, 'success'));
       }
-      await Promise.all([loadEmployees(page), loadMeta()]);
     } catch (err) {
-      notify(err.message, 'error');
+      dispatch(showToast(extractApiError(err), 'error'));
     }
   };
 
   const handleStatusChange = async (id, nextStatus) => {
     try {
-      const updated = await hrmsApi.updateEmployeeStatus(id, nextStatus);
+      const updated = await updateEmployeeStatus({ id, status: nextStatus }).unwrap();
       setSelected(updated);
-      notify(`Updated status to ${nextStatus}`, 'success');
-      await Promise.all([loadEmployees(page), loadMeta()]);
+      dispatch(showToast(`Updated status to ${nextStatus}`, 'success'));
     } catch (err) {
-      notify(err.message, 'error');
+      dispatch(showToast(extractApiError(err), 'error'));
     }
   };
 
   const handleDelete = async (emp) => {
     if (!window.confirm(`Delete employee ${emp.employeeCode} (${fullName(emp)})?`)) return;
     try {
-      await hrmsApi.deleteEmployee(emp.id);
-      notify(`Deleted ${emp.employeeCode}`, 'success');
-      await Promise.all([loadEmployees(page), loadMeta()]);
+      await deleteEmployee(emp.id).unwrap();
+      dispatch(showToast(`Deleted ${emp.employeeCode}`, 'success'));
     } catch (err) {
-      notify(err.message, 'error');
+      dispatch(showToast(extractApiError(err), 'error'));
     }
   };
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
     setPage(0);
-    loadEmployees(0);
+    setAppliedSearch({
+      keyword,
+      status: statusFilter,
+      departmentId: deptFilter,
+      active: activeFilter,
+    });
   };
 
   return (

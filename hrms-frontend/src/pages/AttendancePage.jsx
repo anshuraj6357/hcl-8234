@@ -1,7 +1,19 @@
 import { useEffect, useState } from 'react';
+import { useDispatch, useSelector } from 'react-redux';
 import { CalendarPlus, Edit3, LogIn, LogOut, Trash2 } from 'lucide-react';
-import { hrmsApi } from '../api/hrmsApi';
-import { useApp } from '../context/RoleContext';
+import {
+  useCheckInMutation,
+  useCheckOutMutation,
+  useDeleteAttendanceMutation,
+  useGetAllAttendanceQuery,
+  useGetAllEmployeesQuery,
+  useGetDailyAttendanceQuery,
+  useGetMonthlyAttendanceQuery,
+  useGetMonthlyAttendanceSummaryQuery,
+  useMarkManualAttendanceMutation,
+  useUpdateAttendanceMutation,
+} from '../store/hrmsApiSlice';
+import { extractApiError, showToast } from '../store/appSlice';
 import Modal from '../components/Modal';
 import StatusBadge from '../components/StatusBadge';
 import { formatDateTime, fullName, nowIsoLocalDateTime, todayIsoDate } from '../utils/formatters';
@@ -10,135 +22,93 @@ const ATTENDANCE_STATUSES = ['PRESENT', 'ABSENT', 'HALF_DAY', 'LEAVE', 'WEEK_OFF
 const LEAVE_TYPES = ['NONE', 'PAID_LEAVE', 'UNPAID_LEAVE'];
 
 export default function AttendancePage() {
-  const { role, notify } = useApp();
+  const dispatch = useDispatch();
+  const role = useSelector((state) => state.app.role);
   const now = new Date();
-  const [employees, setEmployees] = useState([]);
   const [tab, setTab] = useState('daily');
 
-  // Quick Check-in/Check-out
   const [quickEmpId, setQuickEmpId] = useState('');
   const [quickDate, setQuickDate] = useState(todayIsoDate());
   const [quickTime, setQuickTime] = useState(nowIsoLocalDateTime().slice(11, 16));
   const [quickRemarks, setQuickRemarks] = useState('');
 
-  // Daily
   const [dailyDate, setDailyDate] = useState(todayIsoDate());
-  const [dailyRows, setDailyRows] = useState([]);
-
-  // Monthly & Summary
   const [monthlyEmpId, setMonthlyEmpId] = useState('');
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
-  const [monthlyRows, setMonthlyRows] = useState([]);
-  const [summary, setSummary] = useState(null);
+  const [allPageNum, setAllPageNum] = useState(0);
 
-  // All paginated
-  const [allPage, setAllPage] = useState({ content: [], number: 0, totalPages: 1 });
-
-  // Manual / Edit Modal
-  const [modal, setModal] = useState(null); // { mode: 'manual'|'edit', item }
+  const [modal, setModal] = useState(null);
   const [form, setForm] = useState({});
 
-  const loadEmployees = async () => {
-    try {
-      const list = await hrmsApi.getAllEmployees();
-      setEmployees(list || []);
-      if (list && list.length > 0) {
-        setQuickEmpId((prev) => prev || String(list[0].id));
-        setMonthlyEmpId((prev) => prev || String(list[0].id));
-      }
-    } catch (err) {
-      notify(err.message, 'error');
-    }
-  };
-
-  const loadDaily = async (targetDate = dailyDate) => {
-    try {
-      const rows = await hrmsApi.getDailyAttendance(targetDate);
-      setDailyRows(rows || []);
-    } catch (err) {
-      notify(err.message, 'error');
-    }
-  };
-
-  const loadMonthly = async (empId = monthlyEmpId, y = year, m = month) => {
-    try {
-      const [rows, sum] = await Promise.all([
-        hrmsApi.getMonthlyAttendance({ year: y, month: m, employeeId: empId || undefined }),
-        empId ? hrmsApi.getMonthlyAttendanceSummary(empId, y, m) : Promise.resolve(null),
-      ]);
-      setMonthlyRows(rows || []);
-      setSummary(sum);
-    } catch (err) {
-      setSummary(null);
-      notify(err.message, 'error');
-    }
-  };
-
-  const loadAll = async (pageNum = 0) => {
-    try {
-      const res = await hrmsApi.getAllAttendance({ page: pageNum, size: 15 });
-      setAllPage(res || { content: [], number: 0, totalPages: 1 });
-    } catch (err) {
-      notify(err.message, 'error');
-    }
-  };
-
+  const { data: employees = [] } = useGetAllEmployeesQuery();
   useEffect(() => {
-    loadEmployees();
-    loadDaily();
-  }, []);
+    if (employees.length > 0) {
+      setQuickEmpId((prev) => prev || String(employees[0].id));
+      setMonthlyEmpId((prev) => prev || String(employees[0].id));
+    }
+  }, [employees]);
 
-  useEffect(() => {
-    if (tab === 'daily') loadDaily();
-    else if (tab === 'monthly' && monthlyEmpId) loadMonthly();
-    else if (tab === 'all') loadAll(0);
-  }, [tab]);
+  const dailyQ = useGetDailyAttendanceQuery(dailyDate, { skip: tab !== 'daily' });
+  const monthlyQ = useGetMonthlyAttendanceQuery(
+    { year, month, employeeId: monthlyEmpId || undefined },
+    { skip: tab !== 'monthly' },
+  );
+  const summaryQ = useGetMonthlyAttendanceSummaryQuery(
+    { employeeId: monthlyEmpId, year, month },
+    { skip: tab !== 'monthly' || !monthlyEmpId },
+  );
+  const allQ = useGetAllAttendanceQuery({ page: allPageNum, size: 15 }, { skip: tab !== 'all' });
+
+  const [checkIn] = useCheckInMutation();
+  const [checkOut] = useCheckOutMutation();
+  const [markManualAttendance] = useMarkManualAttendanceMutation();
+  const [updateAttendance] = useUpdateAttendanceMutation();
+  const [deleteAttendance] = useDeleteAttendanceMutation();
+
+  const dailyRows = dailyQ.data || [];
+  const monthlyRows = monthlyQ.data || [];
+  const summary = monthlyEmpId && !summaryQ.isError ? summaryQ.data : null;
+  const allPage = allQ.data || { content: [], number: 0, totalPages: 1 };
 
   const empMap = new Map(employees.map((e) => [e.id, e]));
 
-  const refreshActiveTab = () => {
-    if (tab === 'daily') loadDaily();
-    else if (tab === 'monthly') loadMonthly();
-    else loadAll(allPage.number || 0);
-  };
-
   const handleCheckIn = async () => {
-    if (!quickEmpId) return notify('Select an employee first', 'error');
+    if (!quickEmpId) return dispatch(showToast('Select an employee first', 'error'));
     try {
       const dt = `${quickDate}T${quickTime || '09:30'}:00`;
-      const res = await hrmsApi.checkIn({
+      const res = await checkIn({
         employeeId: Number(quickEmpId),
         attendanceDate: quickDate,
         checkInTime: dt,
         remarks: quickRemarks || null,
-      });
-      notify(
-        res.lateArrival
-          ? `Checked in (Late by ${res.lateMinutes} mins)`
-          : 'Checked in on time',
-        'success',
+      }).unwrap();
+      dispatch(
+        showToast(
+          res.lateArrival
+            ? `Checked in (Late by ${res.lateMinutes} mins)`
+            : 'Checked in on time',
+          'success',
+        ),
       );
-      refreshActiveTab();
     } catch (err) {
-      notify(err.message, 'error');
+      dispatch(showToast(extractApiError(err), 'error'));
     }
   };
 
   const handleCheckOut = async () => {
-    if (!quickEmpId) return notify('Select an employee first', 'error');
+    if (!quickEmpId) return dispatch(showToast('Select an employee first', 'error'));
     try {
       const dt = `${quickDate}T${quickTime || '18:30'}:00`;
-      const res = await hrmsApi.checkOut({
+      const res = await checkOut({
         employeeId: Number(quickEmpId),
         attendanceDate: quickDate,
         checkOutTime: dt,
         remarks: quickRemarks || null,
-      });
-      notify(`Checked out — Worked ${res.workingHours} hrs (${res.status})`, 'success');
-      refreshActiveTab();
+      }).unwrap();
+      dispatch(showToast(`Checked out — Worked ${res.workingHours} hrs (${res.status})`, 'success'));
     } catch (err) {
-      notify(err.message, 'error');
+      dispatch(showToast(extractApiError(err), 'error'));
     }
   };
 
@@ -181,27 +151,25 @@ export default function AttendancePage() {
         remarks: form.remarks || null,
       };
       if (modal.mode === 'manual') {
-        await hrmsApi.markManualAttendance(payload, role);
-        notify('Manual attendance marked', 'success');
+        await markManualAttendance(payload).unwrap();
+        dispatch(showToast('Manual attendance marked', 'success'));
       } else {
-        await hrmsApi.updateAttendance(modal.item.id, payload);
-        notify('Attendance record updated', 'success');
+        await updateAttendance({ id: modal.item.id, data: payload }).unwrap();
+        dispatch(showToast('Attendance record updated', 'success'));
       }
       setModal(null);
-      refreshActiveTab();
     } catch (err) {
-      notify(err.message, 'error');
+      dispatch(showToast(extractApiError(err), 'error'));
     }
   };
 
   const handleDelete = async (row) => {
     if (!window.confirm(`Delete attendance #${row.id} (${row.attendanceDate})?`)) return;
     try {
-      await hrmsApi.deleteAttendance(row.id, role);
-      notify('Attendance deleted', 'success');
-      refreshActiveTab();
+      await deleteAttendance(row.id).unwrap();
+      dispatch(showToast('Attendance deleted', 'success'));
     } catch (err) {
-      notify(err.message, 'error');
+      dispatch(showToast(extractApiError(err), 'error'));
     }
   };
 
@@ -318,7 +286,7 @@ export default function AttendancePage() {
           <>
             <div className="toolbar">
               <input type="date" className="input input-sm" value={dailyDate} onChange={(e) => setDailyDate(e.target.value)} />
-              <button type="button" className="btn btn-secondary" onClick={() => loadDaily(dailyDate)}>Load Daily</button>
+              <button type="button" className="btn btn-secondary" onClick={() => dailyQ.refetch()}>Load Daily</button>
             </div>
             {renderRows(dailyRows)}
           </>
@@ -335,7 +303,14 @@ export default function AttendancePage() {
               </select>
               <input type="number" className="input input-sm" style={{ width: 100 }} value={year} onChange={(e) => setYear(Number(e.target.value))} />
               <input type="number" min={1} max={12} className="input input-sm" style={{ width: 85 }} value={month} onChange={(e) => setMonth(Number(e.target.value))} />
-              <button type="button" className="btn btn-primary" onClick={() => loadMonthly(monthlyEmpId, year, month)}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  monthlyQ.refetch();
+                  if (monthlyEmpId) summaryQ.refetch();
+                }}
+              >
                 Fetch Summary
               </button>
             </div>
@@ -373,8 +348,8 @@ export default function AttendancePage() {
             <div className="pagination">
               <span>Page {(allPage.number || 0) + 1} of {Math.max(allPage.totalPages || 1, 1)}</span>
               <div className="actions-cell">
-                <button type="button" className="btn btn-secondary btn-sm" disabled={(allPage.number || 0) <= 0} onClick={() => loadAll((allPage.number || 0) - 1)}>Previous</button>
-                <button type="button" className="btn btn-secondary btn-sm" disabled={(allPage.number || 0) + 1 >= (allPage.totalPages || 1)} onClick={() => loadAll((allPage.number || 0) + 1)}>Next</button>
+                <button type="button" className="btn btn-secondary btn-sm" disabled={allPageNum <= 0} onClick={() => setAllPageNum((p) => p - 1)}>Previous</button>
+                <button type="button" className="btn btn-secondary btn-sm" disabled={allPageNum + 1 >= (allPage.totalPages || 1)} onClick={() => setAllPageNum((p) => p + 1)}>Next</button>
               </div>
             </div>
           </>

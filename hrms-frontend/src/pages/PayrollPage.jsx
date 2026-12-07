@@ -1,147 +1,157 @@
 import { useEffect, useState } from 'react';
+import { useDispatch, useSelector } from 'react-redux';
 import { Download, Eye, FileText, Play, RefreshCw } from 'lucide-react';
-import { hrmsApi } from '../api/hrmsApi';
-import { useApp } from '../context/RoleContext';
+import {
+  downloadSalarySlipPdfThunk,
+  useGeneratePayrollMutation,
+  useGenerateSalarySlipMutation,
+  useGetAllEmployeesQuery,
+  useGetMonthlyPayrollsQuery,
+  useLazyGetPayrollAuditLogsQuery,
+  useLazyGetSalarySlipsByEmployeeQuery,
+  useRecalculatePayrollMutation,
+  useUpdateSlipPaymentStatusMutation,
+} from '../store/hrmsApiSlice';
+import { extractApiError, showToast } from '../store/appSlice';
 import Modal from '../components/Modal';
 import StatusBadge from '../components/StatusBadge';
 import { formatCurrency, formatDateTime, fullName } from '../utils/formatters';
 
 export default function PayrollPage() {
-  const { role, notify } = useApp();
+  const dispatch = useDispatch();
+  const role = useSelector((state) => state.app.role);
   const now = new Date();
-  const [employees, setEmployees] = useState([]);
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [genEmpId, setGenEmpId] = useState('');
   const [genRemarks, setGenRemarks] = useState('');
-  const [payrolls, setPayrolls] = useState([]);
   const [slipsByPayroll, setSlipsByPayroll] = useState({});
 
-  const [detailModal, setDetailModal] = useState(null); // { payroll, auditLogs }
+  const [detailModal, setDetailModal] = useState(null);
   const [recalcReason, setRecalcReason] = useState('Attendance correction');
   const [paymentModal, setPaymentModal] = useState(null);
   const [paymentStatus, setPaymentStatus] = useState('PAID');
   const [paymentRef, setPaymentRef] = useState('');
 
-  const loadEmployees = async () => {
-    try {
-      const list = await hrmsApi.getAllEmployees();
-      setEmployees(list || []);
-      if (list && list.length > 0) {
-        setGenEmpId((prev) => prev || String(list[0].id));
-      }
-    } catch (err) {
-      notify(err.message, 'error');
-    }
-  };
+  const { data: employees = [] } = useGetAllEmployeesQuery();
+  const payrollQ = useGetMonthlyPayrollsQuery({ year, month });
+  const payrolls = payrollQ.data || [];
 
-  const loadMonthlyData = async (y = year, m = month) => {
-    try {
-      const list = await hrmsApi.getMonthlyPayrolls(y, m);
-      setPayrolls(list || []);
+  const [fetchSlips] = useLazyGetSalarySlipsByEmployeeQuery();
+  const [fetchAuditLogs] = useLazyGetPayrollAuditLogsQuery();
+  const [generatePayroll] = useGeneratePayrollMutation();
+  const [recalculatePayroll] = useRecalculatePayrollMutation();
+  const [generateSalarySlip] = useGenerateSalarySlipMutation();
+  const [updateSlipPaymentStatus] = useUpdateSlipPaymentStatusMutation();
 
-      const empIds = [...new Set((list || []).map((p) => p.employeeId))];
-      const slipMap = {};
-      await Promise.all(
-        empIds.map(async (eid) => {
-          try {
-            const slips = await hrmsApi.getSalarySlipsByEmployee(eid);
-            (slips || []).forEach((s) => {
-              slipMap[s.payrollRecordId] = s;
-            });
-          } catch {
-            // ignore missing slips
-          }
-        }),
-      );
-      setSlipsByPayroll(slipMap);
-    } catch (err) {
-      notify(err.message, 'error');
+  useEffect(() => {
+    if (employees.length > 0) {
+      setGenEmpId((prev) => prev || String(employees[0].id));
     }
+  }, [employees]);
+
+  const loadSlipsForPayrolls = async (list) => {
+    const empIds = [...new Set((list || []).map((p) => p.employeeId))];
+    const slipMap = {};
+    await Promise.all(
+      empIds.map(async (eid) => {
+        try {
+          const slips = await fetchSlips(eid).unwrap();
+          (slips || []).forEach((s) => {
+            slipMap[s.payrollRecordId] = s;
+          });
+        } catch {
+          // ignore missing slips
+        }
+      }),
+    );
+    setSlipsByPayroll(slipMap);
   };
 
   useEffect(() => {
-    loadEmployees();
-    loadMonthlyData();
-  }, []);
+    if (payrolls.length > 0) {
+      loadSlipsForPayrolls(payrolls);
+    } else {
+      setSlipsByPayroll({});
+    }
+  }, [payrolls]);
 
   const handleGeneratePayroll = async (e) => {
     e.preventDefault();
-    if (!genEmpId) return notify('Select an employee', 'error');
+    if (!genEmpId) return dispatch(showToast('Select an employee', 'error'));
     try {
-      await hrmsApi.generatePayroll({
+      await generatePayroll({
         employeeId: genEmpId,
         year,
         month,
         processedBy: role,
         remarks: genRemarks || undefined,
-      });
-      notify('Monthly payroll generated successfully', 'success');
+      }).unwrap();
+      dispatch(showToast('Monthly payroll generated successfully', 'success'));
       setGenRemarks('');
-      loadMonthlyData(year, month);
     } catch (err) {
-      notify(err.message, 'error');
+      dispatch(showToast(extractApiError(err), 'error'));
     }
   };
 
   const openDetails = async (payroll) => {
     try {
-      const logs = await hrmsApi.getPayrollAuditLogs(payroll.id);
+      const logs = await fetchAuditLogs(payroll.id).unwrap();
       setDetailModal({ payroll, auditLogs: logs || [] });
     } catch (err) {
-      notify(err.message, 'error');
+      dispatch(showToast(extractApiError(err), 'error'));
     }
   };
 
   const handleRecalculate = async () => {
     if (!detailModal) return;
     try {
-      const updated = await hrmsApi.recalculatePayroll(detailModal.payroll.id, recalcReason, role);
-      const logs = await hrmsApi.getPayrollAuditLogs(updated.id);
+      const updated = await recalculatePayroll({
+        id: detailModal.payroll.id,
+        reason: recalcReason,
+      }).unwrap();
+      const logs = await fetchAuditLogs(updated.id).unwrap();
       setDetailModal({ payroll: updated, auditLogs: logs || [] });
-      notify(`Payroll recalculated (v${updated.version})`, 'success');
-      loadMonthlyData(year, month);
+      dispatch(showToast(`Payroll recalculated (v${updated.version})`, 'success'));
     } catch (err) {
-      notify(err.message, 'error');
+      dispatch(showToast(extractApiError(err), 'error'));
     }
   };
 
   const handleGenerateSlip = async (payrollId) => {
     try {
-      const slip = await hrmsApi.generateSalarySlip(payrollId);
-      notify(`Generated ${slip.slipNumber}`, 'success');
-      loadMonthlyData(year, month);
+      const slip = await generateSalarySlip(payrollId).unwrap();
+      dispatch(showToast(`Generated ${slip.slipNumber}`, 'success'));
+      await loadSlipsForPayrolls(payrolls);
     } catch (err) {
-      notify(err.message, 'error');
+      dispatch(showToast(extractApiError(err), 'error'));
     }
   };
 
   const handleDownloadPdf = async (slip) => {
     try {
-      const blob = await hrmsApi.downloadSalarySlipPdf(slip.id);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${slip.slipNumber}.pdf`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-      notify(`Downloaded ${slip.slipNumber}.pdf`, 'success');
+      await dispatch(
+        downloadSalarySlipPdfThunk({ slipId: slip.id, slipNumber: slip.slipNumber }),
+      ).unwrap();
+      dispatch(showToast(`Downloaded ${slip.slipNumber}.pdf`, 'success'));
     } catch (err) {
-      notify(err.message, 'error');
+      dispatch(showToast(String(err), 'error'));
     }
   };
 
   const handleSavePayment = async (e) => {
     e.preventDefault();
     try {
-      await hrmsApi.updateSlipPaymentStatus(paymentModal.id, paymentStatus, paymentRef, role);
-      notify('Payment status updated', 'success');
+      await updateSlipPaymentStatus({
+        id: paymentModal.id,
+        paymentStatus,
+        paymentReference: paymentRef,
+      }).unwrap();
+      dispatch(showToast('Payment status updated', 'success'));
       setPaymentModal(null);
-      loadMonthlyData(year, month);
+      await loadSlipsForPayrolls(payrolls);
     } catch (err) {
-      notify(err.message, 'error');
+      dispatch(showToast(extractApiError(err), 'error'));
     }
   };
 
@@ -177,7 +187,7 @@ export default function PayrollPage() {
             <button type="submit" className="btn btn-primary">
               <Play size={14} /> Run Payroll
             </button>
-            <button type="button" className="btn btn-secondary" onClick={() => loadMonthlyData(year, month)}>
+            <button type="button" className="btn btn-secondary" onClick={() => payrollQ.refetch()}>
               <RefreshCw size={14} /> Load Period
             </button>
           </div>

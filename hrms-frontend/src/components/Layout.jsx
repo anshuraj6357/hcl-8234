@@ -1,4 +1,5 @@
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { useDispatch, useSelector } from 'react-redux';
 import {
   Building2,
   CalendarCheck2,
@@ -8,7 +9,8 @@ import {
   ShieldCheck,
   Users,
 } from 'lucide-react';
-import { useApp } from '../context/RoleContext';
+import { setRole } from '../store/appSlice';
+import { SERVICE_ENDPOINTS } from '../store/hrmsApiSlice';
 import ToastStack from './ToastStack';
 
 const NAV_ITEMS = [
@@ -30,7 +32,8 @@ const TITLES = {
 };
 
 export default function Layout() {
-  const { role, setRole } = useApp();
+  const dispatch = useDispatch();
+  const role = useSelector((state) => state.app.role);
   const location = useLocation();
   const meta = TITLES[location.pathname] || TITLES['/'];
 
@@ -41,7 +44,7 @@ export default function Layout() {
           <div className="brand-icon">HR</div>
           <div>
             <div className="brand-title">HRMS Portal</div>
-            <div className="brand-sub">Microservices UI</div>
+            <div className="brand-sub">Redux Toolkit UI</div>
           </div>
         </div>
 
@@ -60,8 +63,13 @@ export default function Layout() {
         </nav>
 
         <div className="sidebar-footer">
-          <span>Gateway: :8082</span>
-          <span>Eureka: :8761</span>
+          <a href={SERVICE_ENDPOINTS.gateway} target="_blank" rel="noreferrer" style={{ color: '#cbd5e1', textDecoration: 'none' }}>
+            Gateway: 3.26.229.94:8082
+          </a>
+          <a href={SERVICE_ENDPOINTS.eureka} target="_blank" rel="noreferrer" style={{ color: '#cbd5e1', textDecoration: 'none' }}>
+            Eureka: 3.26.229.94:8761
+          </a>
+          <span>All APIs via Gateway :8082</span>
         </div>
       </aside>
 
@@ -75,7 +83,11 @@ export default function Layout() {
             <div className="role-switcher" title="Sent as X-User-Role header for HR/Admin protected operations">
               <ShieldCheck size={16} color="#4f46e5" />
               <span>Active Role:</span>
-              <select value={role} onChange={(e) => setRole(e.target.value)} aria-label="Active Role">
+              <select
+                value={role}
+                onChange={(e) => dispatch(setRole(e.target.value))}
+                aria-label="Active Role"
+              >
                 <option value="HR">HR</option>
                 <option value="ADMIN">ADMIN</option>
                 <option value="EMPLOYEE">EMPLOYEE</option>

@@ -1,52 +1,46 @@
-import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Building2, CalendarCheck2, CreditCard, RefreshCw, Users } from 'lucide-react';
-import { hrmsApi } from '../api/hrmsApi';
+import {
+  useGetAllEmployeesQuery,
+  useGetDailyAttendanceQuery,
+  useGetDepartmentsQuery,
+  useGetMonthlyPayrollsQuery,
+} from '../store/hrmsApiSlice';
+import { extractApiError } from '../store/appSlice';
 import StatusBadge from '../components/StatusBadge';
 import { formatCurrency, formatDateTime, fullName, todayIsoDate } from '../utils/formatters';
 
 export default function DashboardPage() {
   const now = new Date();
-  const [year] = useState(now.getFullYear());
-  const [month] = useState(now.getMonth() + 1);
-  const [loading, setLoading] = useState(true);
-  const [employees, setEmployees] = useState([]);
-  const [departments, setDepartments] = useState([]);
-  const [dailyAttendance, setDailyAttendance] = useState([]);
-  const [monthlyPayrolls, setMonthlyPayrolls] = useState([]);
-  const [serviceWarnings, setServiceWarnings] = useState([]);
+  const year = now.getFullYear();
+  const month = now.getMonth() + 1;
+  const today = todayIsoDate();
 
-  const loadDashboard = async () => {
-    setLoading(true);
-    const warnings = [];
-    const [empRes, deptRes, attRes, payRes] = await Promise.allSettled([
-      hrmsApi.getAllEmployees(),
-      hrmsApi.getDepartments(),
-      hrmsApi.getDailyAttendance(todayIsoDate()),
-      hrmsApi.getMonthlyPayrolls(year, month),
-    ]);
+  const empQ = useGetAllEmployeesQuery();
+  const deptQ = useGetDepartmentsQuery();
+  const attQ = useGetDailyAttendanceQuery(today);
+  const payQ = useGetMonthlyPayrollsQuery({ year, month });
 
-    if (empRes.status === 'fulfilled') setEmployees(empRes.value || []);
-    else warnings.push(`Employee Service: ${empRes.reason.message}`);
+  const employees = empQ.data || [];
+  const departments = deptQ.data || [];
+  const dailyAttendance = attQ.data || [];
+  const monthlyPayrolls = payQ.data || [];
 
-    if (deptRes.status === 'fulfilled') setDepartments(deptRes.value || []);
-    else if (!warnings.some((w) => w.startsWith('Employee'))) {
-      warnings.push(`Departments: ${deptRes.reason.message}`);
-    }
+  const serviceWarnings = [
+    empQ.isError && `Employee Service: ${extractApiError(empQ.error)}`,
+    deptQ.isError && !empQ.isError && `Departments: ${extractApiError(deptQ.error)}`,
+    attQ.isError && `Attendance Service: ${extractApiError(attQ.error)}`,
+    payQ.isError && `Salary Service: ${extractApiError(payQ.error)}`,
+  ].filter(Boolean);
 
-    if (attRes.status === 'fulfilled') setDailyAttendance(attRes.value || []);
-    else warnings.push(`Attendance Service: ${attRes.reason.message}`);
+  const loading = empQ.isFetching || deptQ.isFetching || attQ.isFetching || payQ.isFetching;
 
-    if (payRes.status === 'fulfilled') setMonthlyPayrolls(payRes.value || []);
-    else warnings.push(`Salary Service: ${payRes.reason.message}`);
-
-    setServiceWarnings(warnings);
-    setLoading(false);
+  const refreshAll = () => {
+    empQ.refetch();
+    deptQ.refetch();
+    attQ.refetch();
+    payQ.refetch();
   };
-
-  useEffect(() => {
-    loadDashboard();
-  }, []);
 
   const activeEmployees = employees.filter((e) => e.active).length;
   const presentToday = dailyAttendance.filter(
@@ -56,7 +50,6 @@ export default function DashboardPage() {
     (sum, p) => sum + Number(p.netSalary || 0),
     0,
   );
-
   const empMap = new Map(employees.map((e) => [e.id, e]));
 
   return (
@@ -108,7 +101,7 @@ export default function DashboardPage() {
       <div className="card">
         <div className="section-header">
           <h2 className="section-title">Quick Actions</h2>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={loadDashboard} disabled={loading}>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={refreshAll} disabled={loading}>
             <RefreshCw size={14} /> Refresh
           </button>
         </div>
@@ -124,7 +117,7 @@ export default function DashboardPage() {
       <div className="split-grid">
         <div className="card">
           <div className="section-header">
-            <h2 className="section-title">Today&apos;s Attendance ({todayIsoDate()})</h2>
+            <h2 className="section-title">Today&apos;s Attendance ({today})</h2>
             <Link to="/attendance" className="btn btn-ghost btn-sm">View all</Link>
           </div>
           <div className="table-wrap">

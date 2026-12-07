@@ -1,34 +1,35 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useDispatch } from 'react-redux';
 import { Edit3, Plus, Trash2 } from 'lucide-react';
-import { hrmsApi } from '../api/hrmsApi';
-import { useApp } from '../context/RoleContext';
+import {
+  useCreateDepartmentMutation,
+  useCreateDesignationMutation,
+  useDeleteDepartmentMutation,
+  useDeleteDesignationMutation,
+  useGetDepartmentsQuery,
+  useGetDesignationsQuery,
+  useUpdateDepartmentMutation,
+  useUpdateDesignationMutation,
+} from '../store/hrmsApiSlice';
+import { extractApiError, showToast } from '../store/appSlice';
 import Modal from '../components/Modal';
 import StatusBadge from '../components/StatusBadge';
 
 export default function OrganizationPage() {
-  const { notify } = useApp();
+  const dispatch = useDispatch();
   const [tab, setTab] = useState('departments');
-  const [departments, setDepartments] = useState([]);
-  const [designations, setDesignations] = useState([]);
-  const [modal, setModal] = useState(null); // { type, item }
+  const [modal, setModal] = useState(null);
   const [form, setForm] = useState({});
 
-  const loadAll = async () => {
-    try {
-      const [depts, desigs] = await Promise.all([
-        hrmsApi.getDepartments(),
-        hrmsApi.getDesignations(),
-      ]);
-      setDepartments(depts || []);
-      setDesignations(desigs || []);
-    } catch (err) {
-      notify(err.message, 'error');
-    }
-  };
+  const { data: departments = [] } = useGetDepartmentsQuery();
+  const { data: designations = [] } = useGetDesignationsQuery();
 
-  useEffect(() => {
-    loadAll();
-  }, []);
+  const [createDepartment] = useCreateDepartmentMutation();
+  const [updateDepartment] = useUpdateDepartmentMutation();
+  const [deleteDepartment] = useDeleteDepartmentMutation();
+  const [createDesignation] = useCreateDesignationMutation();
+  const [updateDesignation] = useUpdateDesignationMutation();
+  const [deleteDesignation] = useDeleteDesignationMutation();
 
   const openModal = (type, item = null) => {
     setModal({ type, item });
@@ -55,37 +56,33 @@ export default function OrganizationPage() {
     try {
       if (modal.type === 'departments') {
         if (modal.item) {
-          await hrmsApi.updateDepartment(modal.item.id, form);
-          notify('Department updated', 'success');
+          await updateDepartment({ id: modal.item.id, data: form }).unwrap();
+          dispatch(showToast('Department updated', 'success'));
         } else {
-          await hrmsApi.createDepartment(form);
-          notify('Department created', 'success');
+          await createDepartment(form).unwrap();
+          dispatch(showToast('Department created', 'success'));
         }
+      } else if (modal.item) {
+        await updateDesignation({ id: modal.item.id, data: form }).unwrap();
+        dispatch(showToast('Designation updated', 'success'));
       } else {
-        if (modal.item) {
-          await hrmsApi.updateDesignation(modal.item.id, form);
-          notify('Designation updated', 'success');
-        } else {
-          await hrmsApi.createDesignation(form);
-          notify('Designation created', 'success');
-        }
+        await createDesignation(form).unwrap();
+        dispatch(showToast('Designation created', 'success'));
       }
       setModal(null);
-      loadAll();
     } catch (err) {
-      notify(err.message, 'error');
+      dispatch(showToast(extractApiError(err), 'error'));
     }
   };
 
   const handleDelete = async (type, id, label) => {
     if (!window.confirm(`Delete ${label}?`)) return;
     try {
-      if (type === 'departments') await hrmsApi.deleteDepartment(id);
-      else await hrmsApi.deleteDesignation(id);
-      notify(`${label} deleted`, 'success');
-      loadAll();
+      if (type === 'departments') await deleteDepartment(id).unwrap();
+      else await deleteDesignation(id).unwrap();
+      dispatch(showToast(`${label} deleted`, 'success'));
     } catch (err) {
-      notify(err.message, 'error');
+      dispatch(showToast(extractApiError(err), 'error'));
     }
   };
 

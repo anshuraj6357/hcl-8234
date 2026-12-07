@@ -1,8 +1,10 @@
 import { X } from 'lucide-react';
-import { useApp } from '../context/RoleContext';
+import { useDispatch, useSelector } from 'react-redux';
+import { dismissToast } from '../store/appSlice';
 
 export default function ToastStack() {
-  const { toasts, dismissToast } = useApp();
+  const dispatch = useDispatch();
+  const toasts = useSelector((state) => state.app.toasts);
 
   if (toasts.length === 0) return null;
 
@@ -15,7 +17,7 @@ export default function ToastStack() {
             type="button"
             className="btn-ghost"
             style={{ color: '#fff', padding: 2 }}
-            onClick={() => dismissToast(t.id)}
+            onClick={() => dispatch(dismissToast(t.id))}
             aria-label="Dismiss notification"
           >
             <X size={14} />
