@@ -3,67 +3,73 @@ services:
   eureka-server:
     build: ./eurekaServer/eurekaServer
     image: hrms-eurekaserver:1.0
+    container_name: eureka-server
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xms64m -Xmx160m"
     ports:
       - "8761:8761"
-    container_name: eureka-server
     networks:
       - hrms-network
 
   api-gateway:
     build: ./hrmsApiGateway/hrmsApiGateway
     image: hrms-api-gateway:1.0
+    container_name: api-gateway
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xms64m -Xmx160m"
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: "http://eureka-server:8761/eureka/"
     ports:
       - "8080:8080"
-    container_name: api-gateway
     networks:
       - hrms-network
-    environment:
-      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
 
   attendance-service:
     build: ./attenadance/attenadance
     image: hrms-attendance:1.0
-    ports:
-      - "8088:8081"
     container_name: attendance-service
-    networks:
-      - hrms-network
     environment:
-      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+      JAVA_TOOL_OPTIONS: "-Xms64m -Xmx160m"
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: "http://eureka-server:8761/eureka/"
       DB_HOST: mysql-db
       DB_PORT: 3306
       DB_USERNAME: hrmsuser
-      DB_PASSWORD: ${DB_PASSWORD}
+      DB_PASSWORD: Anshu@2022
+    ports:
+      - "8088:8081"
+    networks:
+      - hrms-network
 
   salary-service:
     build: ./salary/salary
     image: hrms-salary:1.0
-    ports:
-      - "8082:8082"
     container_name: salary-service
-    networks:
-      - hrms-network
     environment:
-      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+      JAVA_TOOL_OPTIONS: "-Xms64m -Xmx160m"
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: "http://eureka-server:8761/eureka/"
       DB_HOST: mysql-db
       DB_PORT: 3306
       DB_USERNAME: hrmsuser
-      DB_PASSWORD: ${DB_PASSWORD}
+      DB_PASSWORD: Anshu@2022
+    ports:
+      - "8082:8082"
+    networks:
+      - hrms-network
 
   employee-service:
     build: ./employee/employee
     image: hrms-employee:1.0
-    ports:
-      - "8083:8083"
     container_name: employee-service
-    networks:
-      - hrms-network
     environment:
-      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+      JAVA_TOOL_OPTIONS: "-Xms64m -Xmx160m"
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: "http://eureka-server:8761/eureka/"
       DB_HOST: mysql-db
       DB_PORT: 3306
       DB_USERNAME: hrmsuser
-      DB_PASSWORD: ${DB_PASSWORD}
+      DB_PASSWORD: Anshu@2022
+    ports:
+      - "8083:8083"
+    networks:
+      - hrms-network
 
   mysql-db:
     image: mysql:8.0
@@ -75,10 +81,10 @@ services:
       MYSQL_PASSWORD: Anshu@2022
     ports:
       - "3309:3306"
-    networks:
-      - hrms-network
     volumes:
       - hrms-mysql-data:/var/lib/mysql
+    networks:
+      - hrms-network
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p\"$$MYSQL_ROOT_PASSWORD\""]
       interval: 10s
