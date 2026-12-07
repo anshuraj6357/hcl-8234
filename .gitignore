@@ -1,0 +1,47 @@
+
+# Maven build files
+**/target/
+**/build/
+
+# Java compiled files
+*.class
+*.jar
+*.war
+*.ear
+
+# IDE files
+.idea/
+.vscode/
+*.iml
+.project
+.classpath
+.settings/
+
+# Eclipse / STS
+.metadata/
+
+# Logs
+*.log
+logs/
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+application-local.properties
+application-local.yml
+application-secret.properties
+application-secret.yml
+
+# Temporary files
+*.tmp
+*.swp
+*.bak
+
+# Docker overrides with local secrets
+docker-compose.override.yml

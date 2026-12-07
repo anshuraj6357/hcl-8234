@@ -1,0 +1,86 @@
+services:
+  eureka-server:
+    build: ./eurekaServer/eurekaServer
+    image: hrms-eurekaserver:1.0
+    ports:
+        - "8761:8761"
+    container_name:
+      eureka-server
+    networks:
+        - hrms-network
+
+  api-gateway:
+    build: ./hrmsApiGateway/hrmsApiGateway
+    image: hrms-api-gateway:1.0
+    ports:
+      - "8080:8080"
+    container_name:
+        api-gateway
+    networks:
+        - hrms-network
+    environment:
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+
+  attendance-service:
+    build: ./attenadance/attenadance
+    image: hrms-attendance:1.0
+    ports:
+      - "8088:8081"
+    container_name:
+        attendance-service
+    networks:
+        - hrms-network
+    environment:
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+
+
+  salary-service:
+    build: ./salary/salary
+    image: hrms-salary:1.0
+    ports:
+      - "8082:8082"
+    container_name:
+        salary-service
+    networks:
+        - hrms-network
+    environment:
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+
+
+  employee-service:
+    build: ./employee/employee
+    image: hrms-employee:1.0
+    ports:
+      - "8083:8083"
+    container_name:
+        employee-service
+    networks:
+        - hrms-network
+    environment:
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+
+
+  mysql-db:
+    image: mysql:8.0
+    container_name: hrms-mysql-db
+    environment:
+      MYSQL_ROOT_PASSWORD: "Anshu@2022"
+      MYSQL_DATABASE: hrms
+      MYSQL_USER: hrmsuser
+      MYSQL_PASSWORD: hrmspassword
+    ports:
+      - "3309:3306"
+    networks:
+      - hrms-network
+    healthcheck:
+      test: [ "CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-pAnshu@2022" ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+
+
+
+networks:
+    hrms-network:
+      driver: bridge
