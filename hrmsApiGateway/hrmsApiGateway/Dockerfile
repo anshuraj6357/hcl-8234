@@ -1,4 +1,4 @@
-fro# Stage 1: Build using Maven (Alpine for minimal disk footprint)
+
 FROM maven:3.9.9-eclipse-temurin-21-alpine AS build
 
 WORKDIR /app
