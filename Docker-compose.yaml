@@ -69,10 +69,10 @@ services:
     image: mysql:8.0
     container_name: hrms-mysql-db
     environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_ROOT_PASSWORD: Anshu@2022
       MYSQL_DATABASE: hrms
       MYSQL_USER: hrmsuser
-      MYSQL_PASSWORD: ${DB_PASSWORD}
+      MYSQL_PASSWORD: Anshu@2022
     ports:
       - "3309:3306"
     networks:
